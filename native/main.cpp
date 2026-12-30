@@ -10,8 +10,9 @@ constexpr auto rp = L"tabby-vault.invalid";
 constexpr auto attachment = WEBAUTHN_AUTHENTICATOR_ATTACHMENT_CROSS_PLATFORM;
 constexpr auto uv = WEBAUTHN_USER_VERIFICATION_REQUIREMENT_REQUIRED;
 
-void check(bool ok) {
-    if (!ok) throw 1;
+// Only numeric exit statuses cross the diagnostic boundary. stdout is binary.
+void check(bool ok, int status = 1) {
+    if (!ok) throw status;
 }
 
 void readBytes(void* data, DWORD size) {
@@ -30,23 +31,25 @@ void sendBytes(const void* data, DWORD size) {
 }
 
 void verify(DWORD transport, BYTE* auth, DWORD size) {
-    check(transport == WEBAUTHN_CTAP_TRANSPORT_USB || transport == WEBAUTHN_CTAP_TRANSPORT_NFC);
-    // UP and UV set, backup eligibility and backup state clear.
-    check(auth && size >= 37 && (auth[32] & 0x1d) == 5);
+    check(transport == WEBAUTHN_CTAP_TRANSPORT_USB || transport == WEBAUTHN_CTAP_TRANSPORT_NFC, 10);
+    check(auth && size >= 37, 11);
+    check(auth[32] & 1, 12);
+    check(auth[32] & 4, 13);
+    check(!(auth[32] & 0x18), 14);
 }
 
 void checkSecret(PCWEBAUTHN_HMAC_SECRET_SALT s) {
-    check(s && s->pbFirst && s->cbFirst == 32);
+    check(s && s->pbFirst && s->cbFirst == 32, 15);
 }
 
 int main() try {
-    check(WebAuthNGetApiVersionNumber() >= 7);
+    check(WebAuthNGetApiVersionNumber() >= 7, 16);
     check(GetFileType(GetStdHandle(STD_INPUT_HANDLE)) == FILE_TYPE_PIPE &&
           GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) == FILE_TYPE_PIPE);
     BYTE op;
     readBytes(&op, 1);
     if (!op) {
-        try { checkSecret(nullptr); } catch (...) { return 0; }
+        try { checkSecret(nullptr); } catch (int status) { return status == 15 ? 0 : 2; }
         return 2;
     }
     check(op == 1 || op == 2);
@@ -96,9 +99,12 @@ int main() try {
         PWEBAUTHN_CREDENTIAL_ATTESTATION raw = nullptr;
         auto hr = WebAuthNAuthenticatorMakeCredential(window, &entity, &user, &params, &client, &options, &raw);
         std::unique_ptr<WEBAUTHN_CREDENTIAL_ATTESTATION, decltype(&WebAuthNFreeCredentialAttestation)> a(raw, WebAuthNFreeCredentialAttestation);
-        check(SUCCEEDED(hr) && a && a->dwVersion >= 5 && a->bPrfEnabled);
+        if (FAILED(hr)) return static_cast<int>(hr);
+        check(a && a->dwVersion >= 5, 17);
+        // This ID is provisional. Enrollment requires two real PRF assertions
+        // even when Windows reports bPrfEnabled at creation time.
         verify(a->dwUsedTransport, a->pbAuthenticatorData, a->cbAuthenticatorData);
-        check(a->cbCredentialId && a->cbCredentialId <= 1024);
+        check(a->pbCredentialId && a->cbCredentialId && a->cbCredentialId <= 1024, 18);
         sendBytes(a->pbCredentialId, a->cbCredentialId);
     } else {
         WEBAUTHN_HMAC_SECRET_SALT input{32, salt, 0, nullptr};
@@ -113,18 +119,20 @@ int main() try {
         PWEBAUTHN_ASSERTION raw = nullptr;
         auto hr = WebAuthNAuthenticatorGetAssertion(window, rp, &client, &options, &raw);
         std::unique_ptr<WEBAUTHN_ASSERTION, decltype(&WebAuthNFreeAssertion)> a(raw, WebAuthNFreeAssertion);
-        check(SUCCEEDED(hr) && a && a->dwVersion >= 4);
+        if (FAILED(hr)) return static_cast<int>(hr);
+        check(a && a->dwVersion >= 4, 19);
         verify(a->dwUsedTransport, a->pbAuthenticatorData, a->cbAuthenticatorData);
         checkSecret(a->pHmacSecret);
         for (BYTE i = 0; i < count; ++i) {
-            if (ids[i].size() == a->Credential.cbId &&
+            if (a->Credential.pbId && ids[i].size() == a->Credential.cbId &&
                 !memcmp(ids[i].data(), a->Credential.pbId, ids[i].size())) {
                 sendBytes(&i, 1);
                 sendBytes(a->pHmacSecret->pbFirst, 32);
                 return 0;
             }
         }
-        return 1;
+        return 20;
     }
     return 0;
-} catch (...) { return 1; }
+} catch (int status) { return status; }
+  catch (...) { return 1; }
