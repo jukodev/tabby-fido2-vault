@@ -1,0 +1,48 @@
+{
+  "name": "tabby-fido2-vault",
+  "version": "0.1.0",
+  "description": "Offline hardware unlocking for Tabby Vault on Windows",
+  "license": "MIT",
+  "keywords": [
+    "tabby-plugin",
+    "fido2",
+    "vault"
+  ],
+  "main": "dist/index.js",
+  "files": [
+    "dist/*.js",
+    "dist/*.exe",
+    "docs",
+    "SECURITY.md"
+  ],
+  "scripts": {
+    "native": "native\\build.cmd",
+    "build": "npm run native && tsc",
+    "test": "tsx --test tests/*.test.ts",
+    "lint": "eslint src tests && tsc -p tests --noEmit",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@angular/common": "15.2.10",
+    "@angular/compiler": "^15.2.10",
+    "@angular/core": "15.2.10",
+    "@angular/forms": "15.2.10",
+    "@angular/platform-browser": "15.2.10",
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "22",
+    "eslint": "^10.17.0",
+    "prettier": "3",
+    "rxjs": "7",
+    "tsx": "4",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8",
+    "zone.js": "0.12.0"
+  },
+  "dependencies": {
+    "js-yaml": "4.3.3"
+  },
+  "bundleDependencies": [
+    "js-yaml"
+  ],
+  "author": "tabby-fido2-vault contributors"
+}
