@@ -1,0 +1,34 @@
+name: Windows checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - uses: actions/checkout@v4
+        with:
+          repository: Eugeny/tabby
+          ref: 54869e108aaa336fdd01bc4de5b160fd8feccf7b
+          path: upstream
+          persist-credentials: false
+          sparse-checkout: tabby-core/src/services
+      - run: |
+          $env:TABBY_VAULT_SOURCE = 'upstream/tabby-core/src/services/vault.service.ts'
+          npm test
+      - run: npm pack
+      - run: |
+          $dest = Join-Path $env:RUNNER_TEMP 'test-install'
+          npm install --prefix $dest --offline --ignore-scripts --no-audit .\tabby-fido2-vault-0.1.0.tgz
+          if ($LASTEXITCODE) { exit 1 }
+          node tests/package.cjs $dest
+
